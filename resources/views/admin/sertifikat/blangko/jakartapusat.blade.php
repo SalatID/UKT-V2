@@ -82,7 +82,7 @@
                 <div style="margin-top:6.5cm;width:32.5cm;">
                     <div class="w-25" style="float:left;margin-top:-50px">
                         <div style="width:3cm;height:4cm;margin-left:50px;">
-                            <img src="{{ $foto == 'on' && $item->data_peserta->foto_path ? $item->data_peserta->foto_path : public_path('assets/img/3x4.png') }}"
+                            <img src="{{ $foto == 'on' && $item->data_peserta->foto ? $item->data_peserta->foto : public_path('assets/img/3x4.png') }}"
                                 alt="" style="width:3cm;height:4cm;object-fit:cover">
                         </div>
                     </div>

@@ -19,6 +19,10 @@ use Validator;
 
 class NilaiController extends Controller
 {
+
+    /** @var string|null cache placeholder foto (data URI) */
+    private $placeholderFotoUri = null;
+
     public function index()
     {
         $dataNilai = [];
@@ -347,8 +351,8 @@ class NilaiController extends Controller
             foreach ($dataSertifikat as $item) {
                 if ($item->data_peserta) {
                     $item->data_peserta->setAttribute(
-                        'foto_path',
-                        $this->resolveFotoSertifikat($item->data_peserta->foto)
+                        'foto_pdf',
+                        $this->fotoSertifikatDataUri($item->data_peserta->foto)
                     );
                 }
             }
@@ -413,6 +417,164 @@ class NilaiController extends Controller
         }
 
         return $value;
+    }
+
+    /**
+     * Foto untuk DomPDF. Sumber tetap data_peserta->foto, hasilnya data URI (base64)
+     * supaya tidak bergantung path/chroot/docroot server.
+     * Urutan: 1) file lokal (public_path)  2) ambil via URL publik + cache  3) placeholder.
+     */
+    private function fotoSertifikatDataUri($foto)
+    {
+        $path = $this->resolveFotoSertifikat($foto);
+
+        if (!$path) {
+            // di sebagian server (mis. docroot public_html terpisah) foto hanya bisa
+            // diakses lewat URL, tidak ada di public_path()
+            $path = $this->downloadFotoSertifikat($foto);
+        }
+
+        if ($path) {
+            $uri = $this->imageDataUri($path);
+            if ($uri) {
+                return $uri;
+            }
+        }
+
+        return $this->placeholderFotoDataUri();
+    }
+
+    /**
+     * Ambil foto lewat URL publik (asset) lalu simpan di cache.
+     * Hasil negatif di-cache juga agar cetak 400 sertifikat tidak menunggu timeout terus.
+     */
+    private function downloadFotoSertifikat($foto)
+    {
+        if (!$foto) {
+            return null;
+        }
+
+        // di dev server bawaan PHP (single worker) request ke diri sendiri bisa deadlock
+        if (PHP_SAPI === 'cli-server') {
+            return null;
+        }
+
+        $url = asset($foto);
+        $host = parse_url($url, PHP_URL_HOST);
+        // asset() memakai host request yang sedang berjalan, jadi pembandingnya juga
+        $appHost = parse_url(url('/'), PHP_URL_HOST);
+        if (!$host || !$appHost || strcasecmp($host, $appHost) !== 0) {
+            return null;
+        }
+
+        $cacheDir = storage_path('app/sertifikat-foto');
+        if (!is_dir($cacheDir) && !@mkdir($cacheDir, 0775, true) && !is_dir($cacheDir)) {
+            return null;
+        }
+
+        $key = md5($url);
+        $rawFile = $cacheDir . '/http-' . $key . '.bin';
+        $missingMarker = $cacheDir . '/http-' . $key . '.missing';
+
+        if (is_file($rawFile) && filesize($rawFile) > 0) {
+            return $this->thumbnailSertifikat($rawFile);
+        }
+        if (is_file($missingMarker) && filemtime($missingMarker) > time() - 86400) {
+            return null;
+        }
+
+        $body = $this->httpGet($url);
+        if (!$body || @getimagesizefromstring($body) === false) {
+            @touch($missingMarker);
+            return null;
+        }
+
+        @file_put_contents($rawFile, $body);
+
+        return $this->thumbnailSertifikat($rawFile);
+    }
+
+    /**
+     * GET sederhana dengan timeout pendek (curl kalau ada).
+     */
+    private function httpGet($url)
+    {
+        if (function_exists('curl_init')) {
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_TIMEOUT => 20,
+                CURLOPT_SSL_VERIFYPEER => false,
+            ]);
+            $body = curl_exec($ch);
+            $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            return ($code === 200 && is_string($body)) ? $body : null;
+        }
+
+        $context = stream_context_create(['http' => ['timeout' => 20, 'ignore_errors' => true]]);
+        $body = @file_get_contents($url, false, $context);
+
+        return $body === false ? null : $body;
+    }
+
+    /**
+     * Gambar placeholder 3x4 sebagai data URI (tidak tergantung file di server).
+     */
+    private function placeholderFotoDataUri()
+    {
+        if ($this->placeholderFotoUri !== null) {
+            return $this->placeholderFotoUri;
+        }
+
+        foreach ([public_path('assets/img/3x4.png'), public_path('assets/img/3x4.jpg')] as $path) {
+            $uri = $this->imageDataUri($path);
+            if ($uri) {
+                return $this->placeholderFotoUri = $uri;
+            }
+        }
+
+        if (function_exists('imagecreatetruecolor')) {
+            $img = imagecreatetruecolor(300, 400);
+            imagefill($img, 0, 0, imagecolorallocate($img, 236, 236, 236));
+            imagerectangle($img, 0, 0, 299, 399, imagecolorallocate($img, 170, 170, 170));
+            imagestring($img, 5, 95, 190, 'FOTO 3x4', imagecolorallocate($img, 120, 120, 120));
+            ob_start();
+            imagejpeg($img, null, 85);
+            $data = ob_get_clean();
+            imagedestroy($img);
+            if ($data) {
+                return $this->placeholderFotoUri = 'data:image/jpeg;base64,' . base64_encode($data);
+            }
+        }
+
+        // PNG 1x1 abu-abu, jaring pengaman terakhir
+        return $this->placeholderFotoUri = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    }
+
+    /**
+     * File gambar -> "data:image/...;base64,..."
+     */
+    private function imageDataUri($path)
+    {
+        if (!is_file($path) || filesize($path) === 0) {
+            return null;
+        }
+
+        $info = @getimagesize($path);
+        if (!$info || empty($info['mime'])) {
+            return null;
+        }
+
+        $contents = @file_get_contents($path);
+        if ($contents === false) {
+            return null;
+        }
+
+        return 'data:' . $info['mime'] . ';base64,' . base64_encode($contents);
     }
 
     /**
