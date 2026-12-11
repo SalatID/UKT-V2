@@ -9,15 +9,15 @@
     <div class="row d-flex justify-content-start mb-3">
         
     </div>
-    <form action="{{route('peserta')}}">
+    <form action="{{route('peserta')}}" method="GET">
         <div class="row">
             <div class="col-xl-3">
                 <div class="form-group">
-                    <label for="komwil_id">Komwil</label>
+                    <label for="komwil">Komwil</label>
                     <select name="komwil_id" class="form-control" id="komwil" data-href="{{ route('get-json-unit') }}">
                         <option value="">Pilih Komwil</option>
                         @foreach ($komwil as $item)
-                            <option value="{{$item->id}}" {{($komwil_id??'')==$item->id?'selected':''}}>{{$item->name}}</option>
+                            <option value="{{$item->id}}" {{(string)($komwil_id ?? '')===(string)$item->id?'selected':''}}>{{$item->name}}</option>
                         @endforeach
                     </select>
                 </div>
@@ -25,11 +25,11 @@
             <div class="col-xl-3">
                 <div class="form-group">
                     <label for="unit_id">Unit</label>
-                    <select name="unit_id" class="form-control" id="unit_id" disabled>
+                    <select name="unit_id" class="form-control" id="unit_id" {{ $unit->isEmpty() ? 'disabled' : '' }}>
                         <option value="">Pilih Unit</option>
-                        {{-- @foreach ($unit as $item)
-                            <option value="{{$item->id}}" {{(request('unit_id')??'')==$item->id?'selected':''}}>{{$item->name}}</option>
-                        @endforeach --}}
+                        @foreach ($unit as $item)
+                            <option value="{{ $item->id }}" {{(string)($unit_id ?? '')===(string)$item->id?'selected':''}}>{{ $item->name }}</option>
+                        @endforeach
                     </select>
                 </div>
             </div>
@@ -62,12 +62,11 @@
         <div class="row">
             <div class="col-xl-3">
                 <div class="form-group">
-                    <label for="ts_id">Event</label>
-                    @php($eventSelect = \App\Models\EventMaster::all())
+                    <label for="event_id">Event</label>
                     <select name="event_id" class="form-control" data-src={{url()->current()}}>
                         <option value="">Pilih Event</option>
-                        @foreach ($eventSelect as $item)
-                        <option value="{{ $item->id }}" {{(request('event_id')??'')==$item->id?'selected':''}}>
+                        @foreach ($event as $item)
+                        <option value="{{ $item->id }}" {{(string)(request('event_id')??'')===(string)$item->id?'selected':''}}>
                         {{ $item->name }} - {{ $item->lokasi }} -
                         {{ $item->penyelenggara }}</option>
                         @endforeach
@@ -78,7 +77,7 @@
                 <div class="form-group">
                     <label for="order_by">Order By</label>
                     <select name="order_by" class="form-control" id="">
-                        <option value="name" {{(request('order_by')??'')=='name'?'selected':''}}>Nama</option>
+                        <option value="name" {{(request('order_by')??'name')=='name'?'selected':''}}>Nama</option>
                         <option value="komwil" {{(request('order_by')??'')=='komwil'?'selected':''}}>Komwil</option>
                         <option value="unit" {{(request('order_by')??'')=='unit'?'selected':''}}>Unit</option>
                     </select>
@@ -89,7 +88,7 @@
                     <div class="col-sm-6">
                         <div class="form-group">
                             <label for="order_by">No Peserta</label>
-                            <input type="text" class="form-control" name="no_peserta" value="{{request('no_peserta')??''}}">
+                            <input type="text" class="form-control" name="no_peserta" value="{{request('no_peserta')??''}}" placeholder="01,02,03">
                         </div>
                     </div>
                     <div class="col-sm-6">
@@ -104,12 +103,15 @@
                     </div>
 
                 </div>
-                
+            
             </div>
         </div>
         @endif
         <div class="row justify-content-start mb-2">
                 <button type="submit" class="btn btn-info mr-2">Filter</button>
+                @if (count(request()->query()) > 0)
+                    <a href="{{ route('peserta') }}" class="btn btn-outline-secondary mr-2">Reset</a>
+                @endif
                 <button type="button" class="btn btn-success btn-add mr-2" data-toggle="modal" data-target="#addPeserta">Tambah
                     Peserta</button>
                 <button type="button" class="btn btn-primary mr-2 btn-cetak" data-src="{{route('cetak-kartu')}}">Cetak Kartu</button>
@@ -147,9 +149,9 @@
                             <td><input type="checkbox" name="check_item" data-id="{{$item->id}}"></td>
                             <td>{{ $item->no_peserta }}</td>
                             <td>{{ $item->name }}</td>
-                            <td>{{ $item->data_komwil->name }}</td>
-                            <td>{{ $item->data_unit->name }}</td>
-                            <td>{{ $item->data_ts->name }}</td>
+                            <td>{{ optional($item->data_komwil)->name ?? '-' }}</td>
+                            <td>{{ optional($item->data_unit)->name ?? '-' }}</td>
+                            <td>{{ optional($item->data_ts)->name ?? '-' }}</td>
                             <td>{{ $item->tingkat }}</td>
                             <td>{{ $item->tempat_lahir }}</td>
                             <td>{{ $item->tgl_lahir }}</td>
@@ -161,7 +163,9 @@
                             </td>
                             <td>
                                 <div style="width: 3cm; height:4cm; border:solid black;">
-                                    <img src="/{{$item->foto}}" style="object-fit:contain" width="100%" height="100%" alt="">
+                                    @if ($item->foto)
+                                        <img src="/{{$item->foto}}" loading="lazy" decoding="async" style="object-fit:contain" width="100%" height="100%" alt="">
+                                    @endif
                                 </div>
                             </td>
                             <td>
@@ -232,14 +236,8 @@
             ],
             
         })
-        $(document).ready(function(){
-            if($('#komwil').val()!=='') {
-                $('#komwil').change()
-                setInterval(() => {
-                    $('#unit_id').val('{{$unit_id}}')
-                }, 2000);
-            };
-        })
+        // komwil -> unit sudah dirender dari server (selected + options sesuai komwil),
+        // jadi tidak perlu lagi trigger change() + setInterval seperti sebelumnya.
         function editData(e) {
             $.get($(e).data('action'), function(data) {
                 console.log(data.id)

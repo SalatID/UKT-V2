@@ -22,74 +22,97 @@ class PesertaController extends Controller
     }
     public function index()
     {
-        $dataPeserta = [];
-        $komwil_id=null;
-        $unit_id=null;
-        // if(count(request()->all())>0){
+        $user       = auth()->user();
+        $komwil_id  = request('komwil_id') ?: null;
+        $unit_id    = request('unit_id') ?: null;
+        $order_by   = request('order_by') ?: 'name';
 
-            
-            if(count(request()->all())>0 || auth()->user()->event_id !=null){
-                $dataPeserta =Peserta::with(['data_komwil','data_unit','data_ts']);
-                if(auth()->user()->role!=='SPADM') {
-                    if(auth()->user()->role=='KOMWL' || auth()->user()->role=='PJUNT') {
-                        $dataPeserta = $dataPeserta->where(['komwil_id'=>auth()->user()->komwil_id]);
-                        $komwil_id = auth()->user()->komwil_id;
-                    }
-                    if(auth()->user()->role=='PJUNT') {
-                        $dataPeserta = $dataPeserta->where(['unit_id'=>auth()->user()->unit_id]);
-                        $unit_id = auth()->user()->unit_id;
-                    }
-                };
-                // $dataPeserta = Peserta::all();
-                // dd($dataPeserta);
-                $this->peserta = new Peserta();
-                $params = request()->all();
-                $params = array_filter(request()->all(),function($key) use($params){
-                    return in_array($key,$this->peserta->fillable)!==false && $params[$key]!=null;
-                },ARRAY_FILTER_USE_KEY);
-                unset($params['no_peserta']);
-                if(request()->has('ts_id') && request('ts_id')!=null) $params['ts_awal_id']=request('ts_id');
-                $dataPeserta = $dataPeserta->where($params);
-                if(request()->has('innot') && request('innot')!=null){
-                    if(request('innot')==1){
-                        if(request('no_peserta')!=null)$dataPeserta = $dataPeserta->whereIn('no_peserta',explode(',',request('no_peserta')));
-                    }else{
-                        $dataPeserta = $dataPeserta->whereNotIn('no_peserta',explode(',',request('no_peserta')));
-                    }
+        $dataPeserta = collect();
+
+        if (count(request()->all()) > 0 || $user->event_id != null) {
+
+            // data_event wajib di-eager-load, kalau tidak -> 1 query per baris (N+1)
+            $dataPeserta = Peserta::with(['data_komwil', 'data_unit', 'data_ts', 'data_event']);
+
+            if ($user->role !== 'SPADM') {
+                if ($user->role == 'KOMWL' || $user->role == 'PJUNT') {
+                    $dataPeserta->where('peserta.komwil_id', $user->komwil_id);
+                    $komwil_id = $user->komwil_id;
                 }
-                if(request('no_peserta_from')!='' && request('no_peserta_to')!='') $dataPeserta = $dataPeserta->where('no_peserta','>=',request('no_peserta_from'))->where('no_peserta','<=',request('no_peserta_to'));
-                if(request()->has('event_alias')){
-                    $event = EventMaster::where('event_alias',request('event_alias'))->first();
-                    $dataPeserta = $dataPeserta->where('event_id',$event->id);
-                }
-                
-                $dataPeserta = $dataPeserta->orderBy('name')->get();
-                if(request()->has('order_by')){
-                        switch (request('order_by')) {
-                                case 'unit':
-                                        $dataPeserta = $dataPeserta->sortByDesc(function($query){
-                                                return $query->data_unit->name;
-                                             })->all();
-                                          break;
-                                        case 'komwil':
-                                                $dataPeserta = $dataPeserta->sortByDesc(function($query){
-                                                        return $query->data_komwil->name;
-                             })->all();
-                          break;
-                        case 'ts':
-                            $dataPeserta = $dataPeserta->sortByDesc(function($query){
-                                return $query->data_ts->name;
-                             })->all();
-                          break;
-                        default:
-                      }
+                if ($user->role == 'PJUNT') {
+                    $dataPeserta->where('peserta.unit_id', $user->unit_id);
+                    $unit_id = $user->unit_id;
                 }
             }
-        // }
-        
+
+            // filter hanya dari kolom yang memang bisa difilter
+            $params = array_filter(request()->query(), function ($value, $key) {
+                return $value !== null && $value !== '' && in_array($key, $this->peserta->fillable);
+            }, ARRAY_FILTER_USE_BOTH);
+            unset($params['no_peserta'], $params['foto']);
+            if (request()->filled('ts_id')) {
+                $params['ts_awal_id'] = request('ts_id');
+            }
+            if (count($params) > 0) {
+                $dataPeserta->where($params);
+            }
+
+            $noPeserta = trim((string) request('no_peserta', ''));
+            if ($noPeserta !== '') {
+                $nomor = array_values(array_filter(array_map('trim', explode(',', $noPeserta)), 'strlen'));
+                if (count($nomor) > 0) {
+                    $isIn = (string) request('innot', '1') === '1';
+                    $dataPeserta->whereIn('peserta.no_peserta', $nomor, 'and', !$isIn);
+                }
+            }
+
+            if (request()->filled('no_peserta_from') && request()->filled('no_peserta_to')) {
+                $dataPeserta->whereBetween('peserta.no_peserta', [request('no_peserta_from'), request('no_peserta_to')]);
+            }
+
+            if (request()->filled('event_alias')) {
+                $eventMaster = EventMaster::where('event_alias', request('event_alias'))->first();
+                if ($eventMaster) {
+                    $dataPeserta->where('peserta.event_id', $eventMaster->id);
+                }
+            }
+
+            // urutkan langsung di SQL lewat subquery nama relasi (sebelumnya sort di PHP setelah ->get())
+            $sortable = [
+                'komwil' => [Komwil::class, 'komwil_id'],
+                'unit'   => [Unit::class, 'unit_id'],
+                'ts'     => [Ts::class, 'ts_awal_id'],
+            ];
+            if (isset($sortable[$order_by])) {
+                [$sortModel, $foreignKey] = $sortable[$order_by];
+                $sortTable = (new $sortModel)->getTable();
+                $dataPeserta->orderByDesc(function ($query) use ($sortTable, $foreignKey) {
+                    $query->select('name')
+                        ->from($sortTable)
+                        ->whereColumn("{$sortTable}.id", "peserta.{$foreignKey}")
+                        ->whereNull("{$sortTable}.deleted_at")
+                        ->limit(1);
+                });
+            }
+            $dataPeserta = $dataPeserta->orderBy('peserta.name')->get();
+        }
+
         $komwil = Komwil::orderBy('name')->get();
-        $unit = Unit::orderBy('name')->get();
-        $ts = Ts::whereNotIn('id',[1])->get();
+
+        $unitQuery = Unit::orderBy('name');
+        if ($komwil_id) {
+            $unitQuery->where('komwil_id', $komwil_id);
+        }
+        $unit = $unitQuery->get();
+        // tetap tampilkan unit yang sedang difilter walau beda komwil (mis. URL lama / bookmark)
+        if ($unit_id && !$unit->pluck('id')->map(fn ($id) => (string) $id)->contains((string) $unit_id)) {
+            $selectedUnit = Unit::find($unit_id);
+            if ($selectedUnit) {
+                $unit = $unit->push($selectedUnit)->sortBy('name')->values();
+            }
+        }
+
+        $ts = Ts::whereNotIn('id', [1])->get();
         $event = EventMaster::all();
         return view('admin.peserta.index',compact('dataPeserta','komwil','unit','ts','event','komwil_id','unit_id'));
     }
