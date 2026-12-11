@@ -299,32 +299,47 @@ class NilaiController extends Controller
             ]);
         }
 
-        $relations = [
-            'data_peserta.data_event',
-            'data_peserta.data_ts',
-            'data_peserta.data_ts_akhir',
-            'data_peserta.data_komwil',
-            'data_peserta.data_unit',
-            'data_peserta.data_kelompok',
-        ];
-        if ($muka == 'belakang') {
-            // blangko belakang butuh rincian nilai (sebelumnya 1 query per sertifikat)
-            $relations[] = 'data_detail';
-        }
+        // Sumber data = PESERTA event (bukan summary_nilai), supaya sertifikat tetap
+        // bisa dicetak walau peserta belum punya nilai / belum ada baris summary_nilai.
+        $pesertaQuery = Peserta::where('peserta.event_id', $dataEvent->id)
+            ->with(['data_event', 'data_ts', 'data_ts_akhir', 'data_komwil', 'data_unit', 'data_kelompok']);
+        $this->filterPesertaSertifikat($pesertaQuery);
+        $peserta = $pesertaQuery->orderBy('peserta.no_peserta')->get();
 
-        $dataSertifikat = SummaryNilai::with($relations)
-            ->where('summary_nilai.event_id', $dataEvent->id)
-            // semua filter peserta dalam satu EXISTS, bukan 5 subquery terpisah
-            ->whereHas('data_peserta', function ($query) {
-                $this->filterPesertaSertifikat($query);
-            })
-            ->orderBy('peserta_id')
-            ->get();
+        // rincian nilai hanya dibutuhkan blangko belakang
+        $summary = $peserta->isEmpty()
+            ? collect()
+            : SummaryNilai::with($muka == 'belakang' ? ['data_detail'] : [])
+                ->where('summary_nilai.event_id', $dataEvent->id)
+                ->whereIn('peserta_id', $peserta->pluck('id'))
+                ->get()
+                ->keyBy('peserta_id');
+
+        // peserta tanpa summary_nilai tetap dibuatkan objek (tidak disimpan) agar view tidak berubah
+        $dataSertifikat = $peserta->map(function ($row) use ($summary, $dataEvent) {
+            $item = $summary->get($row->id);
+
+            if (!$item) {
+                $item = new SummaryNilai(['peserta_id' => $row->id, 'event_id' => $dataEvent->id]);
+            }
+            $item->setRelation('data_peserta', $row);
+            if ($item->relationLoaded('data_detail')) {
+                $item->setRelation('data_detail', $item->getRelation('data_detail') ?: collect());
+            } else {
+                $item->setRelation('data_detail', collect());
+            }
+
+            return $item;
+        });
 
         if ($dataSertifikat->isEmpty()) {
+            $totalPeserta = Peserta::where('peserta.event_id', $dataEvent->id)->count();
+
             return redirect()->back()->with([
                 'error' => true,
-                'message' => 'Tidak ada peserta yang cocok dengan filter sertifikat'
+                'message' => $totalPeserta === 0
+                    ? 'Event ini belum punya data peserta'
+                    : 'Tidak ada peserta yang cocok dengan filter (total peserta event ini: ' . $totalPeserta . ')'
             ]);
         }
 
@@ -370,16 +385,34 @@ class NilaiController extends Controller
             $query->where('ts_awal_id', request('ts_id'));
         }
         if (request()->filled('no_peserta_from') && request()->filled('no_peserta_to')) {
-            $query->whereBetween('no_peserta', [request('no_peserta_from'), request('no_peserta_to')]);
+            $query->whereBetween('no_peserta', [
+                $this->nomorPeserta(request('no_peserta_from')),
+                $this->nomorPeserta(request('no_peserta_to')),
+            ]);
         }
 
         $nomor = array_values(array_filter(
-            array_map('trim', explode(',', (string) request('no_peserta', ''))),
+            array_map(function ($value) {
+                return $this->nomorPeserta($value);
+            }, explode(',', (string) request('no_peserta', ''))),
             'strlen'
         ));
         if (count($nomor) > 0) {
             $query->whereIn('no_peserta', $nomor, 'and', (string) request('innot', '1') !== '1');
         }
+    }
+
+    /**
+     * no_peserta disimpan 3 digit ("001"); input user bisa "1".
+     */
+    private function nomorPeserta($value)
+    {
+        $value = trim((string) $value);
+        if ($value !== '' && ctype_digit($value) && strlen($value) < 3) {
+            return str_pad($value, 3, '0', STR_PAD_LEFT);
+        }
+
+        return $value;
     }
 
     /**

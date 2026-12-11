@@ -59,7 +59,12 @@ class PesertaController extends Controller
 
             $noPeserta = trim((string) request('no_peserta', ''));
             if ($noPeserta !== '') {
-                $nomor = array_values(array_filter(array_map('trim', explode(',', $noPeserta)), 'strlen'));
+                $nomor = array_values(array_filter(
+                    array_map(function ($value) {
+                        return $this->nomorPeserta($value);
+                    }, explode(',', $noPeserta)),
+                    'strlen'
+                ));
                 if (count($nomor) > 0) {
                     $isIn = (string) request('innot', '1') === '1';
                     $dataPeserta->whereIn('peserta.no_peserta', $nomor, 'and', !$isIn);
@@ -67,7 +72,10 @@ class PesertaController extends Controller
             }
 
             if (request()->filled('no_peserta_from') && request()->filled('no_peserta_to')) {
-                $dataPeserta->whereBetween('peserta.no_peserta', [request('no_peserta_from'), request('no_peserta_to')]);
+                $dataPeserta->whereBetween('peserta.no_peserta', [
+                    $this->nomorPeserta(request('no_peserta_from')),
+                    $this->nomorPeserta(request('no_peserta_to')),
+                ]);
             }
 
             if (request()->filled('event_alias')) {
@@ -116,6 +124,20 @@ class PesertaController extends Controller
         $event = EventMaster::all();
         return view('admin.peserta.index',compact('dataPeserta','komwil','unit','ts','event','komwil_id','unit_id'));
     }
+
+    /**
+     * no_peserta disimpan 3 digit ("001"); input user bisa "1".
+     */
+    private function nomorPeserta($value)
+    {
+        $value = trim((string) $value);
+        if ($value !== '' && ctype_digit($value) && strlen($value) < 3) {
+            return str_pad($value, 3, '0', STR_PAD_LEFT);
+        }
+
+        return $value;
+    }
+
     public function storePeserta()
     {
         // dd(request()->all());

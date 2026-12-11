@@ -74,7 +74,7 @@
                 <div style="margin-top:2.7cm;width:29.2cm;">
                     <div class="row justify-content-center">
                         <h1 class="w-100 text-center" style="font-size:25px;">
-                            {{ $item->no_sertifikat ?? $item->data_peserta->no_peserta.'/UKT/SMI-JKB/' . $romawi[date('n', strtotime($item->data_peserta->data_event->tgl_mulai))] . '/' . date('Y', strtotime($item->data_peserta->data_event->tgl_mulai)) }}
+                            {{ $item->no_sertifikat ?? $item->data_peserta->no_peserta.'/UKT/SMI-JKB/' . ($romawi[date('n', strtotime($item->data_peserta->data_event->tgl_mulai)) - 1] ?? '') . '/' . date('Y', strtotime($item->data_peserta->data_event->tgl_mulai)) }}
                         </h1>
                     </div>
 
