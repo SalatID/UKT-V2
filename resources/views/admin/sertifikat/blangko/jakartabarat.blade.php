@@ -123,7 +123,7 @@
                             <tr>
                                 <td style="vertical-align: bottom;" class="p-2">
                                     <div style="width:3cm;height:4cm;">
-                                        <img src="{{ $foto == 'on' && $item->data_peserta->foto_path ? $item->data_peserta->foto_path : public_path('assets/img/3x4.png') }}"
+                                        <img src="{{ $foto == 'on' && $item->data_peserta->foto ? $item->data_peserta->foto : public_path('assets/img/3x4.png') }}"
                                             alt="" style="width:3cm;height:4cm;object-fit:cover">
                                     </div>
                                 </td>
