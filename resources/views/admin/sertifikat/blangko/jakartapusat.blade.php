@@ -82,7 +82,7 @@
                 <div style="margin-top:6.5cm;width:32.5cm;">
                     <div class="w-25" style="float:left;margin-top:-50px">
                         <div style="width:3cm;height:4cm;margin-left:50px;">
-                            <img src="{{ env('APP_ENV')=='production'?env('APP_URL'):public_path() }}/{{ $foto == 'on' ? $item->data_peserta->foto : 'assets/img/3x4.png' }}"
+                            <img src="{{ $foto == 'on' && $item->data_peserta->foto_path ? $item->data_peserta->foto_path : public_path('assets/img/3x4.png') }}"
                                 alt="" style="width:3cm;height:4cm;object-fit:cover">
                         </div>
                     </div>
@@ -102,13 +102,13 @@
                                     {{ date('Y', strtotime($item->data_peserta->tgl_lahir)) }}</td>
                             </tr>
                             <tr>
-                                <td width="300" >{{ $item->data_peserta->data_unit->name }}</td>
+                                <td width="300" >{{ $item->data_peserta->data_unit->name ?? '-' }}</td>
                             </tr>
                             <tr>
-                                <td width="300" >{{ $item->data_peserta->data_komwil->name }}</td>
+                                <td width="300" >{{ $item->data_peserta->data_komwil->name ?? '-' }}</td>
                             </tr>
                             <tr>
-                                <td width="300" >{{ $item->data_peserta->data_ts->name }}</td>
+                                <td width="300" >{{ $item->data_peserta->data_ts->name ?? '-' }}</td>
                             </tr>
                             <tr>
                                 <td width="300" >{{ $item->data_peserta->data_ts_akhir->name ?? '' }}</td>

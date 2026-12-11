@@ -237,78 +237,261 @@ class NilaiController extends Controller
     public function cetakSertifikat()
     {
         $event = EventMaster::all();
-        $kelompok = Kelompok::all();
-        $eventId = null;
-        if(request()->has('event_alias') || request()->has('event_id')){
-            $dataEvent = EventMaster::where('event_alias',request('event_alias'))->first();
-            $kelompok = Kelompok::where('event_id',$dataEvent->id??request('event_id'))->get();
-            $eventId = $dataEvent->id;
+
+        // event bisa datang dari ?event_id= atau ?event_alias=
+        $dataEvent = null;
+        if (request()->filled('event_alias')) {
+            $dataEvent = EventMaster::where('event_alias', request('event_alias'))->first();
         }
-        return view('admin.nilai.sertifikat',compact('event','kelompok','eventId'));
+        if (!$dataEvent && request()->filled('event_id')) {
+            $dataEvent = EventMaster::find(request('event_id'));
+        }
+        $eventId = $dataEvent->id ?? null;
+
+        $kelompok = $eventId ? Kelompok::where('event_id', $eventId)->get() : Kelompok::all();
+
+        return view('admin.nilai.sertifikat', compact('event', 'kelompok', 'eventId'));
     }
+
     public function previewSertifikat()
     {
-        $validate = Validator::make(request()->all(),[
-            'event_id'=>'required',
+        $validate = Validator::make(request()->all(), [
+            'event_id' => 'required',
         ]);
-        
-        if($validate->fails()){
-            foreach($validate->errors()->getMessages() as $key =>$data){
-                array_push($this->error,[
-                    "name"=>$key,
-                    "message"=>$data[0]
+
+        if ($validate->fails()) {
+            foreach ($validate->errors()->getMessages() as $key => $data) {
+                array_push($this->error, [
+                    "name" => $key,
+                    "message" => $data[0]
                 ]);
             }
             return redirect()->back()->with([
-                'error'=>true,
-                'message'=>'The given data was invalid',
-                'data'=>$this->error
+                'error' => true,
+                'message' => 'The given data was invalid',
+                'data' => $this->error
             ]);
         }
 
-        $dataEvent = EventMaster::where('id',request('event_id'))->first();
-        $muka = request('muka')??'depan';
-        $blangko = request('blangko')??'off';
-        $data = request('data')??'off';
-        $foto = request('foto')??'off';
-        $dataSertifikat = SummaryNilai::with(['data_peserta'])->where('summary_nilai.event_id',request('event_id'))->orderBy('peserta_id');
-        if(request()->has('komwil_id') && request('komwil_id')!=null) $dataSertifikat = $dataSertifikat->whereHas('data_peserta',function($q){
-            $q->where('komwil_id',request('komwil_id'));
-        });
-        if(request()->has('kelompok_id') && request('kelompok_id')!=null) $dataSertifikat = $dataSertifikat->whereHas('data_peserta',function($q){
-            $q->where('kelompok_id',request('kelompok_id'));
-        });
-        if(request()->has('unit_id') && request('unit_id')!=null) $dataSertifikat = $dataSertifikat->whereHas('data_peserta',function($q){
-            $q->where('unit_id',request('unit_id'));
-        });
-        if(request()->has('ts_id') && request('ts_id')!=null) $dataSertifikat = $dataSertifikat->whereHas('data_peserta',function($q){
-            $q->where('ts_awal_id',request('ts_id'));
-        });
-        if(request()->has('no_peserta_from') && request('no_peserta_from')!=null && request()->has('no_peserta_to') && request('no_peserta_to')!=null) $dataSertifikat = $dataSertifikat->whereHas('data_peserta',function($q){
-            $q->where('no_peserta','>=',request('no_peserta_from'));
-            $q->where('no_peserta','<=',request('no_peserta_to'));
-        });
-        if(request()->has('innot') && request('innot')!=null){
-            if(request('innot')==1){
-                if(request('no_peserta')!=null) $dataSertifikat = $dataSertifikat->whereHas('data_peserta',function($q){
-                    $q->whereIn('no_peserta',explode(',',request('no_peserta')));
-                });
-            }else{
-                if(request('no_peserta')!=null) $dataSertifikat = $dataSertifikat->whereHas('data_peserta',function($q){
-                    $q->whereNotIn('no_peserta',explode(',',request('no_peserta')));
-                });
+        $dataEvent = EventMaster::find(request('event_id'));
+        if (!$dataEvent) {
+            return redirect()->back()->with(['error' => true, 'message' => 'Event tidak ditemukan']);
+        }
+
+        // Satu batch bisa ratusan halaman dan DomPDF menahan semua halaman di memori.
+        // Tanpa ini batch besar gampang berakhir 500 (max_execution_time / memory_limit).
+        @set_time_limit(0);
+        $memoryLimit = $this->memoryLimitBytes();
+        if ($memoryLimit !== -1 && $memoryLimit < 536870912) {
+            @ini_set('memory_limit', '512M');
+        }
+
+        $muka = request('muka') ?? 'depan';
+        $blangko = request('blangko') ?? 'off';
+        $data = request('data') ?? 'off';
+        $foto = request('foto') ?? 'off';
+
+        $viewBlangko = $muka == 'depan' ? $dataEvent->blangko_sertifikat : $dataEvent->blangko_belakang;
+        if (!$viewBlangko || !view()->exists($viewBlangko)) {
+            return redirect()->back()->with([
+                'error' => true,
+                'message' => 'Blangko sertifikat (' . $muka . ') belum diatur untuk event ini'
+            ]);
+        }
+
+        $relations = [
+            'data_peserta.data_event',
+            'data_peserta.data_ts',
+            'data_peserta.data_ts_akhir',
+            'data_peserta.data_komwil',
+            'data_peserta.data_unit',
+            'data_peserta.data_kelompok',
+        ];
+        if ($muka == 'belakang') {
+            // blangko belakang butuh rincian nilai (sebelumnya 1 query per sertifikat)
+            $relations[] = 'data_detail';
+        }
+
+        $dataSertifikat = SummaryNilai::with($relations)
+            ->where('summary_nilai.event_id', $dataEvent->id)
+            // semua filter peserta dalam satu EXISTS, bukan 5 subquery terpisah
+            ->whereHas('data_peserta', function ($query) {
+                $this->filterPesertaSertifikat($query);
+            })
+            ->orderBy('peserta_id')
+            ->get();
+
+        if ($dataSertifikat->isEmpty()) {
+            return redirect()->back()->with([
+                'error' => true,
+                'message' => 'Tidak ada peserta yang cocok dengan filter sertifikat'
+            ]);
+        }
+
+        if ($foto == 'on') {
+            foreach ($dataSertifikat as $item) {
+                if ($item->data_peserta) {
+                    $item->data_peserta->setAttribute(
+                        'foto_path',
+                        $this->resolveFotoSertifikat($item->data_peserta->foto)
+                    );
+                }
             }
         }
-        $dataSertifikat = $dataSertifikat->get();
-        if($muka=='depan'){
-            // return view($dataEvent->blangko_sertifikat,compact('dataSertifikat','blangko','foto','data'));
-            $pdf = Pdf::loadView($dataEvent->blangko_sertifikat,compact('dataSertifikat','blangko','foto','data'));
+
+        $orientation = in_array($dataEvent->orientation, ['portrait', 'landscape'], true)
+            ? $dataEvent->orientation
+            : 'portrait';
+
+        if ($muka == 'depan') {
+            $pdf = Pdf::loadView($viewBlangko, compact('dataSertifikat', 'blangko', 'foto', 'data'));
         } else {
-            $pdf = Pdf::loadView($dataEvent->blangko_belakang,compact('dataSertifikat'));
+            $pdf = Pdf::loadView($viewBlangko, compact('dataSertifikat'));
         }
         $pdf->setBasePath(public_path());
-        return $pdf->setPaper('a4',$dataEvent->orientation)->stream('sertifikat.pdf');
+        return $pdf->setPaper('a4', $orientation)->stream('sertifikat.pdf');
     }
+
+    /**
+     * Filter peserta untuk cetak sertifikat (dipakai di dalam whereHas).
+     */
+    private function filterPesertaSertifikat($query)
+    {
+        if (request()->filled('komwil_id')) {
+            $query->where('komwil_id', request('komwil_id'));
+        }
+        if (request()->filled('kelompok_id')) {
+            $query->where('kelompok_id', request('kelompok_id'));
+        }
+        if (request()->filled('unit_id')) {
+            $query->where('unit_id', request('unit_id'));
+        }
+        if (request()->filled('ts_id')) {
+            $query->where('ts_awal_id', request('ts_id'));
+        }
+        if (request()->filled('no_peserta_from') && request()->filled('no_peserta_to')) {
+            $query->whereBetween('no_peserta', [request('no_peserta_from'), request('no_peserta_to')]);
+        }
+
+        $nomor = array_values(array_filter(
+            array_map('trim', explode(',', (string) request('no_peserta', ''))),
+            'strlen'
+        ));
+        if (count($nomor) > 0) {
+            $query->whereIn('no_peserta', $nomor, 'and', (string) request('innot', '1') !== '1');
+        }
+    }
+
+    /**
+     * Ubah path foto peserta menjadi file lokal yang aman dipakai DomPDF.
+     * Mengembalikan null kalau file tidak ada / rusak / bukan gambar,
+     * sehingga cetak sertifikat tidak pernah 500 gara-gara foto bermasalah.
+     */
+    private function resolveFotoSertifikat($foto)
+    {
+        if (!$foto) {
+            return null;
+        }
+
+        $publicRoot = realpath(public_path());
+        $path = realpath(public_path($foto));
+        if (!$publicRoot || !$path || strpos(strtolower($path), strtolower($publicRoot)) !== 0) {
+            return null;
+        }
+        if (!is_file($path) || filesize($path) === 0) {
+            return null;
+        }
+
+        $info = @getimagesize($path);
+        if (!$info || !in_array($info['mime'] ?? '', ['image/jpeg', 'image/png', 'image/gif'], true)) {
+            return null;
+        }
+
+        // Foto asli bisa sampai 1 MB / 4000px; untuk cetak 3x4 cm cukup thumbnail ~400px.
+        // Ini yang paling banyak memangkas ukuran & waktu render PDF.
+        // null = gambar rusak / tidak bisa dibaca -> view pakai placeholder.
+        return $this->thumbnailSertifikat($path);
+    }
+
+    /**
+     * Bikin (dan cache) thumbnail JPEG lokal untuk foto sertifikat.
+     */
+    private function thumbnailSertifikat($path, $maxWidth = 400)
+    {
+        // tanpa GD tidak bisa divalidasi/diperkecil: pakai file aslinya
+        if (!function_exists('imagecreatefromstring')) {
+            return $path;
+        }
+
+        $cacheDir = storage_path('app/sertifikat-foto');
+        if (!is_dir($cacheDir) && !@mkdir($cacheDir, 0775, true) && !is_dir($cacheDir)) {
+            return null;
+        }
+
+        $thumbPath = $cacheDir . '/' . md5($path . '|' . @filemtime($path) . '|' . @filesize($path)) . '.jpg';
+        if (is_file($thumbPath) && filesize($thumbPath) > 0) {
+            return $thumbPath;
+        }
+
+        try {
+            $contents = @file_get_contents($path);
+            if ($contents === false) {
+                return null;
+            }
+            $source = @imagecreatefromstring($contents);
+            if (!$source) {
+                return null;
+            }
+
+            $width = imagesx($source);
+            $height = imagesy($source);
+            if ($width < 1 || $height < 1) {
+                imagedestroy($source);
+                return null;
+            }
+            if ($width <= $maxWidth) {
+                imagedestroy($source);
+                return $path;
+            }
+
+            $targetWidth = $maxWidth;
+            $targetHeight = max(1, (int) round($height * ($maxWidth / $width)));
+            $target = imagecreatetruecolor($targetWidth, $targetHeight);
+            imagefill($target, 0, 0, imagecolorallocate($target, 255, 255, 255));
+            imagecopyresampled($target, $source, 0, 0, 0, 0, $targetWidth, $targetHeight, $width, $height);
+            imagejpeg($target, $thumbPath, 85);
+            imagedestroy($target);
+            imagedestroy($source);
+
+            return (is_file($thumbPath) && filesize($thumbPath) > 0) ? $thumbPath : $path;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Nilai memory_limit dalam byte (-1 = tanpa batas).
+     */
+    private function memoryLimitBytes()
+    {
+        $limit = trim((string) ini_get('memory_limit'));
+        if ($limit === '' || $limit === '-1') {
+            return -1;
+        }
+
+        $value = (int) $limit;
+        switch (strtolower(substr($limit, -1))) {
+            case 'g':
+                return $value * 1024 * 1024 * 1024;
+            case 'm':
+                return $value * 1024 * 1024;
+            case 'k':
+                return $value * 1024;
+        }
+
+        return $value;
+    }
+
     public function jsonNilai($id)
     {
         $dataNilai = Nilai::select('nilai.*')->with(['data_peserta'])->where('id',$id);

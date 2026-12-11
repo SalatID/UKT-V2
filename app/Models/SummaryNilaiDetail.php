@@ -23,17 +23,16 @@ class SummaryNilaiDetail extends Model
 
     public function criteria($nilai)
     {
-        Log::info($nilai);
         if($nilai <=4 ){
             return 'KURANG';
         }
         if($nilai >4 && $nilai <6 ){
             return 'CUKUP';
         }
-       if($nilai >=6 && $nilai <=8){
-           return 'BAIK';
-       }
-       return 'AMAT BAIK';
+        if($nilai >=6 && $nilai <=8){
+            return 'BAIK';
+        }
+        return 'AMAT BAIK';
     }
     public function averageParams($id,$ts)
     {

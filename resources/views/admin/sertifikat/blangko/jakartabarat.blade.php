@@ -97,7 +97,7 @@
                             <tr>
                                 <td width="150">Tingkatan Sabuk</td>
                                 <td width="5">:</td>
-                                <td width="300">{{ $item->data_peserta->data_ts->name }}</td>
+                                <td width="300">{{ $item->data_peserta->data_ts->name ?? '-' }}</td>
                             </tr>
                         </table>
                     </div>
@@ -123,7 +123,7 @@
                             <tr>
                                 <td style="vertical-align: bottom;" class="p-2">
                                     <div style="width:3cm;height:4cm;">
-                                        <img src="{{ env('APP_ENV')=='production'?env('APP_URL'):public_path() }}/{{ $foto == 'on' ? $item->data_peserta->foto : 'assets/img/3x4.png' }}"
+                                        <img src="{{ $foto == 'on' && $item->data_peserta->foto_path ? $item->data_peserta->foto_path : public_path('assets/img/3x4.png') }}"
                                             alt="" style="width:3cm;height:4cm;object-fit:cover">
                                     </div>
                                 </td>

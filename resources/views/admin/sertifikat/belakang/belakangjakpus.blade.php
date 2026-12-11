@@ -85,7 +85,7 @@
                     <tr>
                         <td class="no-border" width="100">Tingkatan Sabuk</td>
                         <td class="no-border" width="5">:</td>
-                        <td class="no-border" width="300">{{$item->data_peserta->data_ts->name}}</td>
+                        <td class="no-border" width="300">{{ $item->data_peserta->data_ts->name ?? '-' }}</td>
                     </tr>
                 </table>
             </div>
