@@ -57,7 +57,7 @@
     @if ($data == 'off')
         <div class="text-center d-table mb-3" id="blangko" style="display: inline-block;position: relative;">
             <img src="{{ public_path() }}/blangko_sertifikat/jakartabarat.png"
-                style="width:19cm;height:27cm;position:absolute;padding:0;margin:0;z-index:-1;pointer-events: none;"
+                style="width:19cm;height:27cm;position:absolute;padding:0;margin:-6;z-index:-1;pointer-events: none;"
                 alt="">
         </div>
     @else
@@ -67,10 +67,10 @@
             <div class="text-center d-table mb-3" id="blangko" style="display: inline-block;position: relative;">
                 @if ($blangko == 'on')
                     <img src="{{ public_path() }}/blangko_sertifikat/jakartabarat.png"
-                        style="width:19cm;height:27cm;position:absolute;padding:0;margin:0;z-index:-1;pointer-events: none;"
+                        style="width:19cm;height:27cm;position:absolute;padding:0;margin:-6;z-index:-1;pointer-events: none;"
                         alt="">
                 @endif
-                <div style="margin-top:8.5cm;width:19cm;">
+                <div style="margin-top:8.5cm;width:19cm;margin-left:-6">
                     <div class="row justify-content-center">
                         <h1 class="w-100 text-center" style="font-size:16px;">Nomor :
                             {{ $item->no_sertifikat ?? $item->data_peserta->no_peserta.'/UKT/SMI-JKB/' . $romawi[date('n', strtotime($item->data_peserta->data_event->tgl_mulai))] . '/' . date('Y', strtotime($item->data_peserta->data_event->tgl_mulai)) }}
