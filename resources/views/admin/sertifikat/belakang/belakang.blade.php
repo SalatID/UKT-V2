@@ -160,7 +160,7 @@
                 <h1 style="margin-left:30px" class="text-center">Penguji</h1>
                 <table border="1" width="1" style="border-collapse: collapse;margin-left:100px">
                     <thead>
-                        <tr>
+                        {{-- <tr>
                             <td width="130">
                                 <strong>Yonpi Apriadi - PMM</strong>
                              </td>
@@ -169,7 +169,7 @@
                                  <strong>Ashabul Kahfi - PMT</strong>
                               </td>
                               <td width="50" class="text-center"><img src="{{public_path()}}/ttd/bang_kahfi.png" width="50px" alt=""></td>
-                        </tr>
+                        </tr> --}}
                         <tr>
                             <td width="130">
                                 <strong>Apriyanto Laksono - PMT</strong>
