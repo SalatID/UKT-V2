@@ -162,17 +162,6 @@
                     <thead>
                         <tr>
                             <td width="130">
-                               <strong>Agam Ikhwan - PMM</strong>
-                            </td>
-                            <td width="50" class="text-center"><img src="{{public_path()}}/ttd/bang_agam.png" width="50px" alt=""></td>
-                            <td width="130">
-                                <strong>Agus Sutrisno - PMM</strong>
-                             </td>
-                             <td width="50" class="text-center"><img src="{{public_path()}}/ttd/bang_agus.png" width="50px" alt=""></td>
-                         
-                        </tr>
-                        <tr>
-                            <td width="130">
                                 <strong>Yonpi Apriadi - PMM</strong>
                              </td>
                              <td width="50" class="text-center"><img src="{{public_path()}}/ttd/bang_yonpi.png" width="50px" alt=""></td>
@@ -198,11 +187,22 @@
                              </td>
                              <td width="50" class="text-center"><img src="{{public_path()}}/ttd/ka_nining.png" width="50px" alt=""></td>
                             <td width="130">
-                                {{-- <strong>Juminta Ibrahim - PMT</strong> --}}
+                                <strong>Juminta Ibrahim - PMT</strong>
                              </td>
                              <td width="50" class="text-center">
-                                {{-- <img src="{{public_path()}}/ttd/bang_jum.png" width="50px" alt=""> --}}
+                                <img src="{{public_path()}}/ttd/bang_jum.png" width="50px" alt="">
                             </td>
+                        </tr>
+                        <tr>
+                            <td width="130">
+                               <strong>Ummul Ubaedillah - SU</strong>
+                            </td>
+                            <td width="50" class="text-center"><img src="{{public_path()}}/ttd/ttd-bang-ubay.png" width="50px" alt=""></td>
+                            <td width="130">
+                                <strong>Wahyu Andianto - SU</strong>
+                             </td>
+                             <td width="50" class="text-center"><img src="{{public_path()}}/ttd/ttd-bang-wahyu.png" width="50px" alt=""></td>
+                         
                         </tr>
                     </thead>
                 </table>
